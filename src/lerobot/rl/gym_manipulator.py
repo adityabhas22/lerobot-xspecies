@@ -599,7 +599,17 @@ def control_loop(
 
     dataset = None
     if cfg.mode == "record":
-        action_features = teleop_device.action_features
+        # For gym_hil, teleop_device is None - get action features from env action space
+        if teleop_device is not None:
+            action_features = teleop_device.action_features
+        else:
+            # Infer action features from environment action space
+            action_dim = env.action_space.shape[0]
+            action_features = {
+                "dtype": "float32",
+                "shape": (action_dim,),
+                "names": [f"action_{i}" for i in range(action_dim)],
+            }
         features = {
             ACTION: action_features,
             REWARD: {"dtype": "float32", "shape": (1,), "names": None},

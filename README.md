@@ -185,6 +185,31 @@ _Replace `[...]` with your desired features._
 For a full list of optional dependencies, see:
 https://pypi.org/project/lerobot/
 
+### Mac Users - Keyboard Controls Fix
+
+**Important for Mac users**: If you plan to use gym_hil simulation environments with keyboard controls, you'll need to apply a fix for gripper controls to work properly on Mac keyboards.
+
+Run this simple script after installation:
+
+```bash
+python fix_mac_keyboard.py
+```
+
+This script will:
+- Automatically patch the gym_hil keyboard controller
+- Replace Ctrl key mappings with Option/Command keys that work on Mac
+- Create a backup of the original file
+- Provide instructions to revert if needed
+
+**New keyboard controls after running the fix:**
+- **Spacebar**: Hold to enable control (intervention mode)
+- **Arrow keys**: Move in X-Y plane
+- **Shift / Right Shift**: Move up/down (Z axis)
+- **Left Option ⌥ or Left Command ⌘**: Close gripper
+- **Right Option ⌥ or Right Command ⌘**: Open gripper
+- **Enter**: End episode with SUCCESS
+- **ESC**: Exit
+
 ### Weights & Biases
 
 To use [Weights and Biases](https://docs.wandb.ai/quickstart) for experiment tracking, log in with
