@@ -30,45 +30,94 @@ from lerobot.teleoperators import (
     so101_leader,  # noqa: F401
 )
 
-from .gym_manipulator import make_robot_env
+from .gym_manipulator import make_robot_env, make_processors, step_env_and_process_transition
+
+from lerobot.processor import create_transition, TransitionKey
 
 logging.basicConfig(level=logging.INFO)
 
 
-def eval_policy(env, policy, n_episodes):
+def eval_policy(env, policy, env_processor, action_processor, n_episodes):
+    print(f"\n{'='*60}")
+    print(f"Starting evaluation for {n_episodes} episodes")
+    print(f"{'='*60}\n")
+    
     sum_reward_episode = []
-    for _ in range(n_episodes):
-        obs, _ = env.reset()
+    for episode_idx in range(n_episodes):
+        print(f"Episode {episode_idx + 1}/{n_episodes} starting...")
+        
+        obs, info = env.reset()
+        env_processor.reset()
+        action_processor.reset()
+        
+        # Process initial observation
+        transition = create_transition(observation=obs, info=info)
+        transition = env_processor(transition)
+        
         episode_reward = 0.0
+        step_count = 0
         while True:
-            action = policy.select_action(obs)
-            obs, reward, terminated, truncated, _ = env.step(action)
-            episode_reward += reward
-            if terminated or truncated:
+            # Get policy action
+            action = policy.select_action(transition[TransitionKey.OBSERVATION])
+            
+            # Step environment with processors
+            transition = step_env_and_process_transition(
+                env=env,
+                transition=transition,
+                action=action,
+                env_processor=env_processor,
+                action_processor=action_processor
+            )
+            
+            step_count += 1
+            episode_reward += transition[TransitionKey.REWARD]
+            
+            if transition[TransitionKey.DONE] or transition[TransitionKey.TRUNCATED]:
+                done_reason = "success" if transition[TransitionKey.DONE] else "truncated"
+                print(f"  Episode {episode_idx + 1} ended after {step_count} steps ({done_reason}), reward: {episode_reward:.3f}")
                 break
+        
         sum_reward_episode.append(episode_reward)
 
-    logging.info(f"Success after 20 steps {sum_reward_episode}")
-    logging.info(f"success rate {sum(sum_reward_episode) / len(sum_reward_episode)}")
+    print(f"\n{'='*60}")
+    print(f"EVALUATION COMPLETE")
+    print(f"{'='*60}")
+    print(f"Episode rewards: {sum_reward_episode}")
+    print(f"Average reward: {sum(sum_reward_episode) / len(sum_reward_episode):.3f}")
+    print(f"Success rate: {sum(1 for r in sum_reward_episode if r > 0) / len(sum_reward_episode):.1%}")
+    print(f"{'='*60}\n")
+    
+    logging.info(f"Episode rewards: {sum_reward_episode}")
+    logging.info(f"Average reward: {sum(sum_reward_episode) / len(sum_reward_episode):.3f}")
 
 
 @parser.wrap()
 def main(cfg: TrainRLServerPipelineConfig):
     env_cfg = cfg.env
-    env = make_robot_env(env_cfg)
+    env, teleop_device = make_robot_env(env_cfg)
     dataset_cfg = cfg.dataset
     dataset = LeRobotDataset(repo_id=dataset_cfg.repo_id)
     dataset_meta = dataset.meta
 
+    # Get pretrained policy path from policy config if available
+    pretrained_path = cfg.policy.pretrained_path if cfg.policy and cfg.policy.pretrained_path else None
+    
     policy = make_policy(
         cfg=cfg.policy,
         # env_cfg=cfg.env,
         ds_meta=dataset_meta,
     )
-    policy = policy.from_pretrained(env_cfg.pretrained_policy_name_or_path)
+    
+    if pretrained_path:
+        policy = policy.from_pretrained(pretrained_path)
+    
     policy.eval()
+    
+    # Create processors to transform observations/actions
+    device = cfg.policy.device if cfg.policy and cfg.policy.device else "cpu"
+    env_processor, action_processor = make_processors(env, teleop_device, env_cfg, device)
 
-    eval_policy(env, policy=policy, n_episodes=10)
+    eval_policy(env, policy=policy, env_processor=env_processor, action_processor=action_processor, n_episodes=10)
 
 
 if __name__ == "__main__":
